@@ -1,0 +1,9 @@
+{
+ "tool": "xstate 5.33.5",
+ "goals": 110,
+ "same": 110,
+ "diff": [],
+ "ms": 15,
+ "pass": true,
+ "status": "实测通过"
+}

@@ -1,0 +1,1021 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>任务状态回放台 · ROS 2 模拟数据集</title>
+<meta name="description" content="100 组原创模拟的机器人任务状态事件序列：逐步回放服务端真实状态、常见错误写法的界面和稳健写法的界面，自动标出错误完成提示、状态覆盖、重复操作、缺少恢复入口。纯软件模拟。">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="hazard" aria-hidden="true"></div>
+<header class="top">
+  <div class="wrap top-in">
+    <a class="brand" href="#top"><span class="lamp" aria-hidden="true"></span>任务状态回放台</a>
+    <nav aria-label="页面导航"><a href="#tool">回放</a><a href="#builder">自己编排</a><a href="#stats">统计</a><a href="#report">报告</a><a href="#verify">验证</a></nav>
+  </div>
+</header>
+<main id="top">
+<section class="wrap hero">
+  <div>
+    <p class="tag">ROS 2 GoalStatus · 100 组序列 · 纯软件模拟</p>
+    <h1>机器人说“完成了”，<br>它真的完成了吗？</h1>
+    <p class="lede">任务被取消、执行失败、网络断了又连上、旧消息晚到，界面最容易在这些时候说错话。这里用 100 组模拟事件逐步回放：左边是服务端的真实状态，中间是常见的错误写法，右边是稳健写法，四类问题自动标红。</p>
+    <p class="plate"><b>只是软件模拟</b>没有连接任何机器人或真实设备。这里的结果只能说明界面逻辑对不对，不能当作整机安全验证。需求来自用户 Grok 对话（来源：用户 Grok 对话，未独立核验），数据集是我重新生成的，不是对话里的 Excel 附件。</p>
+  </div>
+  <figure class="screen">
+    <img src="media/hero-ai.svg" alt="工作台上的黄色示教器，带红色急停按钮，旁边有黄黑警示胶带和琥珀色指示灯" width="1200" height="675">
+    <figcaption><span class="ai">AI 生成</span>示意图，没有连接任何设备</figcaption>
+  </figure>
+</section>
+
+<section id="tool" class="wrap" aria-label="序列回放">
+  <h2 class="sec"><span class="num">01</span>逐步回放 <small>选一组序列，按“下一步”看三块屏幕怎么变</small></h2>
+  <div class="tool">
+    <aside class="pendant">
+      <p class="lab">场景</p>
+      <div id="scen" class="keys"></div>
+      <p class="lab">序列 <output id="seqN"></output></p>
+      <select id="seqSel" aria-label="选择序列"></select>
+      <div class="ctrl"><button id="prev" class="key" type="button" aria-label="上一步">◀</button><output id="stepN">0 / 0</output><button id="next" class="key key-go" type="button" aria-label="下一步">▶</button><button id="play" class="key" type="button">自动播放</button></div>
+      <div id="evCard" class="ev" aria-live="polite"></div>
+    </aside>
+    <div>
+      <div class="three">
+        <div class="lcd"><p class="cap">服务端真实状态</p><div id="vTruth"></div></div>
+        <div class="lcd bad"><p class="cap">常见错误写法</p><div id="vNaive"></div></div>
+        <div class="lcd good"><p class="cap">稳健写法</p><div id="vRobust"></div></div>
+      </div>
+      <div id="flags" class="flags" aria-live="polite"></div>
+      <table class="tbl" id="evTbl"></table>
+    </div>
+  </div>
+</section>
+
+<section id="builder" class="wrap">
+  <h2 class="sec"><span class="num">02</span>自己编排一组 <small>按按钮追加事件，看两种写法各出几类问题</small></h2>
+  <div class="two">
+    <div class="pendant">
+      <p class="lab">状态（GoalStatus 编号）</p>
+      <div class="keys" id="bStatus"></div>
+      <p class="lab">其它事件</p>
+      <div class="keys" id="bOther"></div>
+      <div class="ctrl"><button id="bUndo" class="key" type="button">撤销一步</button><button id="bClear" class="key" type="button">清空</button><button id="bLoad" class="key" type="button">载入当前回放序列</button></div>
+      <ol id="bList" class="blist"></ol>
+    </div>
+    <div class="panel"><div id="bOut"><p class="hint">先按“待执行”，再按“执行中”……每加一步，这里会重新检查。</p></div></div>
+  </div>
+</section>
+
+<section id="stats" class="wrap">
+  <h2 class="sec"><span class="num">03</span>100 组的统计 <small>按序列计数：一组里出现过就算一次</small></h2>
+  <div class="two">
+    <div class="panel" id="sumBox"></div>
+    <div class="panel" id="scenBox"></div>
+  </div>
+  <div class="panel"><div id="claimBox"></div>
+  <div class="ctrl"><button id="csv" class="key key-go" type="button">导出数据集 CSV</button><button id="json" class="key" type="button">导出 JSON</button></div></div>
+</section>
+
+<section class="wrap pair">
+  <figure class="screen">
+    <img src="media/sketch-ai.svg" alt="昏暗工作间里一台笔记本显示状态图，旁边是一根拔下的网线和一张便签" width="1200" height="675" loading="lazy">
+    <figcaption><span class="ai">AI 生成</span>示意图</figcaption>
+  </figure>
+  <div class="panel">
+    <h3>四类问题怎么判</h3>
+    <ul class="rules">
+      <li><b>错误完成提示</b>：界面说“完成”，但服务端不是 SUCCEEDED，或者连接断了、结果过期了，其实不知道。</li>
+      <li><b>状态覆盖</b>：界面显示的状态和服务端不一致，比如时间戳更早的旧消息把新状态盖掉，或者 B 任务的消息显示到了 A 任务上。</li>
+      <li><b>重复操作</b>：同一条消息提示两遍，或者已经在“取消中”还能再按取消。</li>
+      <li><b>缺少恢复入口</b>：失败、已取消、断线、结果过期以后，界面上没有重试、重连、重新下发或查看日志。</li>
+    </ul>
+    <p class="hint">状态编号来自 ros2/rcl_interfaces 的 GoalStatus.msg；哪些状态之间能转换，来自 ros2/rcl 的 goal_state_machine.c。</p>
+  </div>
+</section>
+
+<section id="repos" class="wrap">
+  <h2 class="sec"><span class="num">04</span>17 个仓库评分卡 <small>分数为推断；最新提交与许可证于 2026-12-17 读取</small></h2>
+  <div class="figs"><figure><img src="media/repos/01.svg" alt="statelyai/xstate 评分卡" loading="lazy" width="600" height="340"><figcaption>#1 statelyai/xstate · 实测通过</figcaption></figure><figure><img src="media/repos/02.svg" alt="pytransitions/transitions 评分卡" loading="lazy" width="600" height="340"><figcaption>#2 pytransitions/transitions · 实测通过</figcaption></figure><figure><img src="media/repos/03.svg" alt="ros2/rcl_interfaces 评分卡" loading="lazy" width="600" height="340"><figcaption>#3 ros2/rcl_interfaces · 源码或文档可见</figcaption></figure><figure><img src="media/repos/04.svg" alt="ros2/rclcpp 评分卡" loading="lazy" width="600" height="340"><figcaption>#4 ros2/rclcpp · 源码或文档可见</figcaption></figure><figure><img src="media/repos/05.svg" alt="ros2/rclpy 评分卡" loading="lazy" width="600" height="340"><figcaption>#5 ros2/rclpy · 源码或文档可见</figcaption></figure><figure><img src="media/repos/06.svg" alt="BehaviorTree/BehaviorTree.CPP 评分卡" loading="lazy" width="600" height="340"><figcaption>#6 BehaviorTree/BehaviorTree.CPP · 源码或文档可见</figcaption></figure><figure><img src="media/repos/07.svg" alt="RobotWebTools/rosbridge_suite 评分卡" loading="lazy" width="600" height="340"><figcaption>#7 RobotWebTools/rosbridge_suite · 源码或文档可见</figcaption></figure><figure><img src="media/repos/08.svg" alt="ros-navigation/navigation2 评分卡" loading="lazy" width="600" height="340"><figcaption>#8 ros-navigation/navigation2 · 源码或文档可见</figcaption></figure><figure><img src="media/repos/09.svg" alt="RobotWebTools/roslibjs 评分卡" loading="lazy" width="600" height="340"><figcaption>#9 RobotWebTools/roslibjs · 源码或文档可见</figcaption></figure><figure><img src="media/repos/10.svg" alt="RobotWebTools/rclnodejs 评分卡" loading="lazy" width="600" height="340"><figcaption>#10 RobotWebTools/rclnodejs · 源码或文档可见</figcaption></figure><figure><img src="media/repos/11.svg" alt="ros2/rosbag2 评分卡" loading="lazy" width="600" height="340"><figcaption>#11 ros2/rosbag2 · 源码或文档可见</figcaption></figure><figure><img src="media/repos/12.svg" alt="HypothesisWorks/hypothesis 评分卡" loading="lazy" width="600" height="340"><figcaption>#12 HypothesisWorks/hypothesis · 源码或文档可见</figcaption></figure><figure><img src="media/repos/13.svg" alt="PlotJuggler/PlotJuggler 评分卡" loading="lazy" width="600" height="340"><figcaption>#13 PlotJuggler/PlotJuggler · 源码或文档可见</figcaption></figure><figure><img src="media/repos/14.svg" alt="ros2/examples 评分卡" loading="lazy" width="600" height="340"><figcaption>#14 ros2/examples · 源码或文档可见</figcaption></figure><figure><img src="media/repos/15.svg" alt="AlexandreDecan/sismic 评分卡" loading="lazy" width="600" height="340"><figcaption>#15 AlexandreDecan/sismic · 源码或文档可见</figcaption></figure><figure><img src="media/repos/16.svg" alt="ros2/ros2cli 评分卡" loading="lazy" width="600" height="340"><figcaption>#16 ros2/ros2cli · 源码或文档可见</figcaption></figure><figure><img src="media/repos/17.svg" alt="ros2/demos 评分卡" loading="lazy" width="600" height="340"><figcaption>#17 ros2/demos · 源码或文档可见</figcaption></figure></div>
+</section>
+
+<section id="report" class="wrap doc">
+<p>在线页面：<a href="https://wulinjun007.github.io/chat-40-ros2-task-state-sim/">https://wulinjun007.github.io/chat-40-ros2-task-state-sim/</a><br>仓库：<a href="https://github.com/wulinjun007/chat-40-ros2-task-state-sim">https://github.com/wulinjun007/chat-40-ros2-task-state-sim</a><br>来源对话：用户 Grok 对话「ROS 2任务状态模拟数据集生成」（导出于 /workspace/grok_chats/40.md）</p>
+<blockquote>
+<p><strong>只是软件模拟</strong>：没有连接任何机器人或真实设备。这里的结果只能说明界面逻辑对不对，<strong>不能当作整机安全验证</strong>。</p>
+<p><strong>数据来源说明</strong>：需求来自这段 Grok 对话（来源：用户 Grok 对话，未独立核验）。对话说生成了 Excel 附件《ROS2_机器人任务状态模拟数据集_100序列.xlsx》，附件不在导出里，无法打开核对。本站的 100 组序列是我按 ROS 2 公开定义重新生成的（种子 20261217，可重复），和对话里的数据集不是同一份。状态编号来自 ros2/rcl_interfaces 的 action_msgs/msg/GoalStatus，转移规则来自 ros2/rcl 的 goal_state_machine.c，两份原文摘录在 samples/。阈值标「建议值」，判断标「推断」。时间均为上海时间。</p>
+</blockquote>
+<h2>01 需求重写</h2>
+<h3>专家 4 问</h3>
+<table>
+<thead>
+<tr>
+<th>问题</th>
+<th>回答</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>这份数据集给谁用？</td>
+<td>设计机器人或自动化设备任务界面的交互设计师和前端，用来测试“状态显示对不对”（推断）。</td>
+</tr>
+<tr>
+<td>要覆盖哪些情境？</td>
+<td>用户列出：待执行、执行中、取消中、已取消、失败、断线、重连、重复反馈、过期。本站另外加了正常完成、取消晚了一步、两个任务并行，共 10 种，每种 10 组。</td>
+</tr>
+<tr>
+<td>检查什么？</td>
+<td>用户列出四类：错误完成提示、状态覆盖、重复操作、缺少恢复入口。本站对每条事件分别给出常见错误写法和稳健写法的界面，再自动判定。</td>
+</tr>
+<tr>
+<td>每条事件要有什么？</td>
+<td>用户要求：事件编号、任务编号、时间顺序、界面预期反馈、用户可执行操作、错误判定依据。导出的 CSV 都有这些列。</td>
+</tr>
+</tbody></table>
+<h3>重写后的需求（①–⑤）</h3>
+<p>① 目标：一套纯软件模拟的机器人任务状态事件序列，能逐步回放，并能自动检查四类界面问题。<br>② 范围：100 组、654 条事件；10 种场景各 10 组。<br>③ 交付物：网页「任务状态回放台」（回放、自己编排、统计、导出）、本报告、transitions / fast-check / xstate 试跑。<br>④ 验收：同种子生成结果相同；稳健写法四类问题为 0；错误写法在对应场景能被检出；转移判定与 transitions、xstate 一致；页面 HTTP 200。<br>⑤ 约束：不连接实体设备；不把界面测试结果说成整机安全验证。</p>
+<h3>和 HMI 主线的关系</h3>
+<p>较强。座舱里的自动泊车、远程召唤、OTA 升级，都是“下发任务 → 执行 → 可能取消或失败”的过程，界面同样会遇到取消中、断线、旧消息晚到的问题（推断）。本站的四类检查可以直接改写成座舱任务状态的走查清单。</p>
+<h2>02 年薪分层 AI 思维（全部为推断）</h2>
+<table>
+<thead>
+<tr>
+<th>层级</th>
+<th>怎么用 AI 做这件事</th>
+<th>评估闭环</th>
+<th>对抗检查</th>
+<th>目标函数</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>30–80w</td>
+<td>让 AI 生成一份状态表格（就是这段对话）</td>
+<td>看行数</td>
+<td>没有</td>
+<td>条数</td>
+</tr>
+<tr>
+<td>100–300w</td>
+<td>按公开状态机生成序列 + 两种界面写法对照 + 自动判定（本站）</td>
+<td>四类问题计数、属性测试</td>
+<td>随机序列找反例</td>
+<td>漏检数</td>
+</tr>
+<tr>
+<td>500w–千万</td>
+<td>机器人或座舱任务界面的状态一致性测试平台</td>
+<td>线上状态显示错误率</td>
+<td>故障注入：断线、乱序、重复</td>
+<td>状态显示错误率</td>
+</tr>
+<tr>
+<td>上亿</td>
+<td>自动驾驶与机器人系统的人机交互安全评估体系</td>
+<td>真实事故与接管数据</td>
+<td>独立安全审查</td>
+<td>安全事件率</td>
+</tr>
+</tbody></table>
+<p>注：层级只是思维方式对照，不代表做这件事能挣到对应收入。</p>
+<h2>03 GitHub 仓库核验</h2>
+<p>核验时间 2026-12-17 18:46 上海时间；通过 GitHub 连接器逐个读取仓库信息与最新提交。许可证为 NOASSERTION 的表示 GitHub 没能自动识别；为空的标“未标注（待核验）”。分数是我按本方向需要打的，属于推断。</p>
+<p>权重：适配 40 / 协同 30 / 追踪恢复 20 / 维护许可 10。</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>仓库</th>
+<th>★</th>
+<th>许可证</th>
+<th>最新提交（上海时间）</th>
+<th>适配/协同/追踪/维护</th>
+<th>总分</th>
+<th>标注</th>
+<th>用途</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1</td>
+<td><a href="https://github.com/statelyai/xstate">statelyai/xstate</a></td>
+<td>30661</td>
+<td>MIT</td>
+<td>3d47cfc · 2026-12-16 09:12</td>
+<td>33 / 26 / 17 / 9</td>
+<td><strong>85</strong></td>
+<td>实测通过</td>
+<td>JS 状态机与状态图</td>
+<td>t3：110 个任务的最终状态与本站引擎 110/110 一致</td>
+</tr>
+<tr>
+<td>2</td>
+<td><a href="https://github.com/pytransitions/transitions">pytransitions/transitions</a></td>
+<td>6612</td>
+<td>MIT</td>
+<td>bd42b38 · 2025-09-10 00:42</td>
+<td>34 / 24 / 16 / 8</td>
+<td><strong>82</strong></td>
+<td>实测通过</td>
+<td>Python 有限状态机</td>
+<td>t1：369 条状态事件，359 条接受、10 条拒绝，与 rcl 转移表判定 369/369 一致；最新提交 2025-09</td>
+</tr>
+<tr>
+<td>3</td>
+<td><a href="https://github.com/ros2/rcl_interfaces">ros2/rcl_interfaces</a></td>
+<td>61</td>
+<td>Apache-2.0</td>
+<td>56800da · 2026-10-23 18:46</td>
+<td>36 / 22 / 14 / 9</td>
+<td><strong>81</strong></td>
+<td>源码或文档可见</td>
+<td>GoalStatus.msg 等接口定义</td>
+<td>状态编号 0–6 的出处</td>
+</tr>
+<tr>
+<td>4</td>
+<td><a href="https://github.com/ros2/rclcpp">ros2/rclcpp</a></td>
+<td>832</td>
+<td>Apache-2.0</td>
+<td>b987383 · 2026-12-17 17:28</td>
+<td>32 / 24 / 16 / 9</td>
+<td><strong>81</strong></td>
+<td>源码或文档可见</td>
+<td>C++ 客户端库</td>
+<td>动作目标状态机在 rcl</td>
+</tr>
+<tr>
+<td>5</td>
+<td><a href="https://github.com/ros2/rclpy">ros2/rclpy</a></td>
+<td>490</td>
+<td>Apache-2.0</td>
+<td>ae540e9 · 2026-12-12 00:09</td>
+<td>30 / 22 / 15 / 9</td>
+<td><strong>76</strong></td>
+<td>源码或文档可见</td>
+<td>Python 客户端库</td>
+<td>同上</td>
+</tr>
+<tr>
+<td>6</td>
+<td><a href="https://github.com/BehaviorTree/BehaviorTree.CPP">BehaviorTree/BehaviorTree.CPP</a></td>
+<td>4340</td>
+<td>MIT</td>
+<td>4a4d1ca · 2026-12-14 15:13</td>
+<td>28 / 24 / 15 / 9</td>
+<td><strong>76</strong></td>
+<td>源码或文档可见</td>
+<td>行为树</td>
+<td>任务编排与恢复节点</td>
+</tr>
+<tr>
+<td>7</td>
+<td><a href="https://github.com/RobotWebTools/rosbridge_suite">RobotWebTools/rosbridge_suite</a></td>
+<td>1260</td>
+<td>BSD-3-Clause</td>
+<td>707bbb4 · 2026-12-04 20:16</td>
+<td>28 / 24 / 16 / 8</td>
+<td><strong>76</strong></td>
+<td>源码或文档可见</td>
+<td>WebSocket 桥接 ROS</td>
+<td>网页界面接收状态的通道</td>
+</tr>
+<tr>
+<td>8</td>
+<td><a href="https://github.com/ros-navigation/navigation2">ros-navigation/navigation2</a></td>
+<td>5225</td>
+<td>NOASSERTION</td>
+<td>2944f81 · 2026-12-17 10:03</td>
+<td>30 / 24 / 15 / 6</td>
+<td><strong>75</strong></td>
+<td>源码或文档可见</td>
+<td>导航栈，大量使用动作</td>
+<td>取消、失败、恢复的真实用法参考</td>
+</tr>
+<tr>
+<td>9</td>
+<td><a href="https://github.com/RobotWebTools/roslibjs">RobotWebTools/roslibjs</a></td>
+<td>833</td>
+<td>未标注（待核验）</td>
+<td>4e74127 · 2026-12-13 18:27</td>
+<td>26 / 24 / 15 / 6</td>
+<td><strong>71</strong></td>
+<td>源码或文档可见</td>
+<td>浏览器端 ROS 客户端</td>
+<td>许可证字段为空，待核验</td>
+</tr>
+<tr>
+<td>10</td>
+<td><a href="https://github.com/RobotWebTools/rclnodejs">RobotWebTools/rclnodejs</a></td>
+<td>455</td>
+<td>Apache-2.0</td>
+<td>efe08f3 · 2026-12-16 11:04</td>
+<td>24 / 22 / 14 / 9</td>
+<td><strong>69</strong></td>
+<td>源码或文档可见</td>
+<td>Node.js 客户端库</td>
+<td></td>
+</tr>
+<tr>
+<td>11</td>
+<td><a href="https://github.com/ros2/rosbag2">ros2/rosbag2</a></td>
+<td>453</td>
+<td>Apache-2.0</td>
+<td>de2c32d · 2026-12-17 16:27</td>
+<td>24 / 18 / 18 / 9</td>
+<td><strong>69</strong></td>
+<td>源码或文档可见</td>
+<td>录制与回放</td>
+<td>可回放真实状态序列</td>
+</tr>
+<tr>
+<td>12</td>
+<td><a href="https://github.com/HypothesisWorks/hypothesis">HypothesisWorks/hypothesis</a></td>
+<td>9418</td>
+<td>NOASSERTION</td>
+<td>446ed4f · 2026-12-17 13:46</td>
+<td>26 / 18 / 14 / 6</td>
+<td><strong>64</strong></td>
+<td>源码或文档可见</td>
+<td>Python 属性测试</td>
+<td>与 fast-check 同类</td>
+</tr>
+<tr>
+<td>13</td>
+<td><a href="https://github.com/PlotJuggler/PlotJuggler">PlotJuggler/PlotJuggler</a></td>
+<td>6394</td>
+<td>MPL-2.0</td>
+<td>6a66d7d · 2026-12-11 16:06</td>
+<td>20 / 18 / 17 / 8</td>
+<td><strong>63</strong></td>
+<td>源码或文档可见</td>
+<td>时间序列可视化</td>
+<td>查看状态随时间变化</td>
+</tr>
+<tr>
+<td>14</td>
+<td><a href="https://github.com/ros2/examples">ros2/examples</a></td>
+<td>996</td>
+<td>Apache-2.0</td>
+<td>74deefc · 2026-11-03 05:23</td>
+<td>22 / 18 / 10 / 9</td>
+<td><strong>59</strong></td>
+<td>源码或文档可见</td>
+<td>官方示例</td>
+<td>动作客户端/服务端示例</td>
+</tr>
+<tr>
+<td>15</td>
+<td><a href="https://github.com/AlexandreDecan/sismic">AlexandreDecan/sismic</a></td>
+<td>175</td>
+<td>LGPL-3.0</td>
+<td>5c930ca · 2026-12-15 18:47</td>
+<td>20 / 16 / 14 / 7</td>
+<td><strong>57</strong></td>
+<td>源码或文档可见</td>
+<td>状态图解释与检查</td>
+<td>Python</td>
+</tr>
+<tr>
+<td>16</td>
+<td><a href="https://github.com/ros2/ros2cli">ros2/ros2cli</a></td>
+<td>276</td>
+<td>Apache-2.0</td>
+<td>e2870aa · 2026-12-17 17:10</td>
+<td>18 / 16 / 10 / 9</td>
+<td><strong>53</strong></td>
+<td>源码或文档可见</td>
+<td>命令行工具</td>
+<td>查看动作状态</td>
+</tr>
+<tr>
+<td>17</td>
+<td><a href="https://github.com/ros2/demos">ros2/demos</a></td>
+<td>660</td>
+<td>Apache-2.0</td>
+<td>cdda909 · 2026-12-16 07:03</td>
+<td>18 / 16 / 10 / 9</td>
+<td><strong>53</strong></td>
+<td>源码或文档可见</td>
+<td>官方演示</td>
+<td>包含动作示例</td>
+</tr>
+</tbody></table>
+<p>每仓一张图：media/repos/01.svg – 17.svg。三分支图：media/branches.svg。</p>
+<p><img src="media/branches.svg" alt="三分支图"></p>
+<h3>Top3 试跑</h3>
+<p>按分数排名，前两名是 statelyai/xstate（85）和 pytransitions/transitions（82），第三名是 ros2/rcl_interfaces（81），它是 GoalStatus.msg 的出处，作为定义依据引用，不单独试跑。实际试跑的是 transitions、fast-check 和 xstate，结果在 trials/t*_result.json。fast-check 没有列入 17 个仓库的评分表，它是 JS 的属性测试库，和表里的 Hypothesis 同类。</p>
+<table>
+<thead>
+<tr>
+<th>试跑</th>
+<th>工具</th>
+<th>做了什么</th>
+<th>结果</th>
+<th>状态</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>t1</td>
+<td>pytransitions/transitions 0.9.3</td>
+<td>按 ros2/rcl 的 goal_state_machine.c 转移表建状态机，逐条重放 100 组序列里的 369 条状态事件</td>
+<td>359 条被接受、10 条被拒绝；与本站引擎的判定 369/369 一致；被拒的 10 条都是过时或非法的转移</td>
+<td>实测通过</td>
+</tr>
+<tr>
+<td>t2</td>
+<td>fast-check 5.0.1</td>
+<td>随机生成事件序列 3000 次：检查稳健写法的四类问题是否恒为 0；再检查错误写法能否找到反例</td>
+<td>稳健写法 3000 次没有失败；错误写法找到最小反例：只发生一次“断线”，就因为没有恢复入口而失败。另用 3000 次随机序列核对转移表，没有失败</td>
+<td>实测通过</td>
+</tr>
+<tr>
+<td>t3</td>
+<td>statelyai/xstate 5.33.5</td>
+<td>用 xstate 按同一张转移表建机器，比较 110 个任务的最终状态</td>
+<td>110/110 与本站引擎一致</td>
+<td>实测通过</td>
+</tr>
+</tbody></table>
+<p>复制运行：</p>
+<pre><code class="language-bash">npm i --prefix trials fast-check xstate
+python3 -m venv venv &amp;&amp; venv/bin/pip install transitions
+node trials/export.cjs
+venv/bin/python trials/t1_transitions.py
+node trials/t2_fastcheck.cjs
+node trials/t3_xstate.cjs
+</code></pre>
+<p>结论：状态转移本身用现成的状态机库就能核对清楚。界面出错主要不在转移表，而在“怎么显示”：把结果返回当成完成、让旧消息覆盖新状态、断线后不给恢复入口。这些要靠界面层的规则和测试来防。</p>
+<h3>最值得移植的机制</h3>
+<p><strong>rcl 的“显式转移表”</strong>：哪些状态能变到哪些状态写成一张表，表外的转移一律拒绝。界面收到状态消息时先查表：不合法或时间戳更早的消息直接丢弃，并记日志，而不是照单显示。本站稳健写法就是这样做的，所以旧消息晚到时不会覆盖已经结束的状态。</p>
+<h2>04 第一性原理</h2>
+<table>
+<thead>
+<tr>
+<th>问题</th>
+<th>回答</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1 用户看任务界面想知道什么？</td>
+<td>现在在做什么、做完没有、出了问题我能做什么。</td>
+</tr>
+<tr>
+<td>2 为什么会显示“完成”但其实没完成？</td>
+<td>把“收到结果”当成“成功”，没有看结果里的状态。</td>
+</tr>
+<tr>
+<td>3 状态为什么会被覆盖？</td>
+<td>消息可能晚到或乱序，界面按到达顺序显示。</td>
+</tr>
+<tr>
+<td>4 重复操作从哪来？</td>
+<td>重复的反馈消息，或者取消中还能再按取消。</td>
+</tr>
+<tr>
+<td>5 为什么恢复入口重要？</td>
+<td>失败、取消、断线之后，用户需要知道下一步能做什么。</td>
+</tr>
+<tr>
+<td>6 怎么证明界面逻辑对？</td>
+<td>用带标准过程的序列回放，对比界面显示和服务端真实状态。</td>
+</tr>
+<tr>
+<td>7 这能说明机器人安全吗？</td>
+<td>不能。只说明界面逻辑，整机安全要另行验证。</td>
+</tr>
+</tbody></table>
+<p><strong>结论行动</strong>：把四类检查写成一张座舱任务状态走查表，挑自动泊车或 OTA 的状态流程，用本站的编排功能手工走一遍，记录哪些状态缺少恢复入口。结果只作为界面设计参考。</p>
+<h2>05 建站说明</h2>
+<ul>
+<li>视觉风格：<strong>工业示教器·警示黄黑</strong>。示教器外壳安全黄、黑黄斜纹警示条、急停红、炭黑屏框、琥珀与绿色指示灯，粗体字和凸起按键。已登记在 STYLES_CLAIMED.md，没有紫蓝渐变。</li>
+<li>交互工具：<strong>任务状态回放台</strong>，包括：<ul>
+<li>逐步回放：选场景和序列，按下一步，三块屏幕分别显示服务端真实状态、常见错误写法、稳健写法，问题自动标出</li>
+<li>自己编排：按按钮追加状态和事件，实时比较两种写法</li>
+<li>统计：四类问题出现的序列数、按场景统计、对话数字复算，可导出 CSV / JSON</li>
+</ul>
+</li>
+<li>图片：黄色示教器、笔记本状态图 2 张，均为 AI 生成，已在页面标注。</li>
+<li>部署：main 与 gh-pages 两个分支，Pages 只从 gh-pages 提供，含 .nojekyll。</li>
+</ul>
+<h3>交付物：本站 100 组的统计（按序列计数）</h3>
+<table>
+<thead>
+<tr>
+<th>问题</th>
+<th>常见错误写法</th>
+<th>稳健写法</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>错误完成提示</td>
+<td>43</td>
+<td>0</td>
+</tr>
+<tr>
+<td>状态覆盖</td>
+<td>20</td>
+<td>0</td>
+</tr>
+<tr>
+<td>重复操作</td>
+<td>50</td>
+<td>0</td>
+</tr>
+<tr>
+<td>缺少恢复入口</td>
+<td>63</td>
+<td>0</td>
+</tr>
+</tbody></table>
+<p>按场景（常见错误写法）：</p>
+<table>
+<thead>
+<tr>
+<th>场景</th>
+<th>组</th>
+<th>错误完成</th>
+<th>覆盖</th>
+<th>重复</th>
+<th>无恢复</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>正常完成</td>
+<td>10</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+</tr>
+<tr>
+<td>执行中取消</td>
+<td>10</td>
+<td>10</td>
+<td>0</td>
+<td>10</td>
+<td>10</td>
+</tr>
+<tr>
+<td>取消晚了一步（仍成功）</td>
+<td>10</td>
+<td>0</td>
+<td>0</td>
+<td>10</td>
+<td>0</td>
+</tr>
+<tr>
+<td>执行失败</td>
+<td>10</td>
+<td>10</td>
+<td>0</td>
+<td>0</td>
+<td>10</td>
+</tr>
+<tr>
+<td>断线后重连</td>
+<td>10</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>10</td>
+</tr>
+<tr>
+<td>重复反馈</td>
+<td>10</td>
+<td>0</td>
+<td>0</td>
+<td>10</td>
+<td>0</td>
+</tr>
+<tr>
+<td>过时消息晚到</td>
+<td>10</td>
+<td>3</td>
+<td>10</td>
+<td>10</td>
+<td>3</td>
+</tr>
+<tr>
+<td>结果过期</td>
+<td>10</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>10</td>
+</tr>
+<tr>
+<td>待执行时取消</td>
+<td>10</td>
+<td>10</td>
+<td>0</td>
+<td>10</td>
+<td>10</td>
+</tr>
+<tr>
+<td>两个任务并行</td>
+<td>10</td>
+<td>10</td>
+<td>10</td>
+<td>0</td>
+<td>10</td>
+</tr>
+</tbody></table>
+<p>事件类型：status 369、feedback 112、result 90、user 33、net_down 20、net_up 20、expire 10。</p>
+<h3>交付物：对话数字复算</h3>
+<table>
+<thead>
+<tr>
+<th>项目</th>
+<th>对话原数（来源：用户 Grok 对话，未独立核验）</th>
+<th>复算</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>事件总数</td>
+<td>440 条</td>
+<td>150 + 80 + 80 + 60 + 30 + 30 + 10 = 440</td>
+<td>与状态计数之和一致</td>
+</tr>
+<tr>
+<td>四类问题</td>
+<td>60 / 40 / 20 / 50 组</td>
+<td>合计 170 &gt; 100</td>
+<td>一组可以同时算进几类，对话没有说明</td>
+</tr>
+<tr>
+<td>本站数据集</td>
+<td>—</td>
+<td>100 组、654 条事件</td>
+<td>重新生成，不能与对话数字互相印证</td>
+</tr>
+<tr>
+<td>本站四类问题（错误写法）</td>
+<td>—</td>
+<td>43 / 20 / 50 / 63 组（按序列计数，共 100 组）</td>
+<td>稳健写法四类都是 0</td>
+</tr>
+</tbody></table>
+<h2>06 100× 分析（只分析，不改代码）</h2>
+<table>
+<thead>
+<tr>
+<th>放大 100 倍的是什么</th>
+<th>会先坏掉什么</th>
+<th>应对（分析）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>序列从 100 组到 1 万组</td>
+<td>人工回放不过来</td>
+<td>批量判定，只回放有问题的</td>
+</tr>
+<tr>
+<td>任务并行从 2 个到几十个</td>
+<td>任务编号串台更难发现</td>
+<td>每条消息都带任务编号并校验</td>
+</tr>
+<tr>
+<td>接入真实 rosbag</td>
+<td>时间戳和网络延迟更复杂</td>
+<td>用真实录制数据回放</td>
+</tr>
+<tr>
+<td>界面种类变多</td>
+<td>每种界面写法不同</td>
+<td>把四类判定做成通用规则</td>
+</tr>
+<tr>
+<td>多人测试</td>
+<td>结果无法汇总</td>
+<td>导出 CSV 汇总</td>
+</tr>
+<tr>
+<td>用于安全相关界面</td>
+<td>被误当成安全验证</td>
+<td>始终标注“软件模拟”</td>
+</tr>
+</tbody></table>
+<h2>07 20 个风险（对照 HMI 主线）</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>风险</th>
+<th>对 HMI 主线影响</th>
+<th>处置</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1</td>
+<td>占用转岗准备时间</td>
+<td>中</td>
+<td>每周上限 2 小时（建议值）</td>
+</tr>
+<tr>
+<td>2</td>
+<td>被当成整机安全验证</td>
+<td>高</td>
+<td>页面和报告都写明只是软件模拟</td>
+</tr>
+<tr>
+<td>3</td>
+<td>状态定义理解错</td>
+<td>中</td>
+<td>引用 GoalStatus.msg 原文</td>
+</tr>
+<tr>
+<td>4</td>
+<td>转移表理解错</td>
+<td>中</td>
+<td>引用 goal_state_machine.c，并用两个库对照</td>
+</tr>
+<tr>
+<td>5</td>
+<td>错误写法设计得太夸张</td>
+<td>低</td>
+<td>按常见写法设计，正常场景不误报</td>
+</tr>
+<tr>
+<td>6</td>
+<td>对话数字无法核对</td>
+<td>低</td>
+<td>复算并说明附件不在导出里</td>
+</tr>
+<tr>
+<td>7</td>
+<td>随机种子变化</td>
+<td>低</td>
+<td>固定种子</td>
+</tr>
+<tr>
+<td>8</td>
+<td>断线与过期的定义不清</td>
+<td>中</td>
+<td>在判定依据里写明</td>
+</tr>
+<tr>
+<td>9</td>
+<td>多任务显示混乱</td>
+<td>中</td>
+<td>按任务编号分开显示</td>
+</tr>
+<tr>
+<td>10</td>
+<td>与 HMI 场景差异</td>
+<td>低</td>
+<td>只借用状态检查方法</td>
+</tr>
+<tr>
+<td>11</td>
+<td>自动播放太快看不清</td>
+<td>低</td>
+<td>可暂停、可单步</td>
+</tr>
+<tr>
+<td>12</td>
+<td>手机上表格过宽</td>
+<td>低</td>
+<td>已修复横向溢出</td>
+</tr>
+<tr>
+<td>13</td>
+<td>许可证不清</td>
+<td>低</td>
+<td>空值标注待核验</td>
+</tr>
+<tr>
+<td>14</td>
+<td>依赖库版本变化</td>
+<td>低</td>
+<td>记录版本号</td>
+</tr>
+<tr>
+<td>15</td>
+<td>误以为覆盖所有异常</td>
+<td>中</td>
+<td>说明只覆盖 10 种场景</td>
+</tr>
+<tr>
+<td>16</td>
+<td>导出文件过大</td>
+<td>低</td>
+<td>654 行</td>
+</tr>
+<tr>
+<td>17</td>
+<td>颜色对色弱不友好</td>
+<td>低</td>
+<td>问题同时用文字标出</td>
+</tr>
+<tr>
+<td>18</td>
+<td>把模拟数据当真实日志</td>
+<td>低</td>
+<td>标注“模拟”</td>
+</tr>
+<tr>
+<td>19</td>
+<td>维护成本</td>
+<td>低</td>
+<td>纯前端</td>
+</tr>
+<tr>
+<td>20</td>
+<td>过度扩展到真实设备</td>
+<td>中</td>
+<td>明确不做设备连接</td>
+</tr>
+</tbody></table>
+<h2>08 20 个心智模型 + 额外模型</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>模型</th>
+<th>用法</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1</td>
+<td>状态机</td>
+<td>状态和转移写成表</td>
+</tr>
+<tr>
+<td>2</td>
+<td>单一事实来源</td>
+<td>以服务端状态为准</td>
+</tr>
+<tr>
+<td>3</td>
+<td>幂等</td>
+<td>重复消息不重复提示</td>
+</tr>
+<tr>
+<td>4</td>
+<td>顺序保证</td>
+<td>用时间戳判断新旧</td>
+</tr>
+<tr>
+<td>5</td>
+<td>失败可见</td>
+<td>失败要说清楚并给出口</td>
+</tr>
+<tr>
+<td>6</td>
+<td>可恢复</td>
+<td>每个异常状态都有恢复入口</td>
+</tr>
+<tr>
+<td>7</td>
+<td>防御式设计</td>
+<td>表外转移一律拒绝</td>
+</tr>
+<tr>
+<td>8</td>
+<td>属性测试</td>
+<td>随机序列验证不变式</td>
+</tr>
+<tr>
+<td>9</td>
+<td>最小反例</td>
+<td>fast-check 缩小反例</td>
+</tr>
+<tr>
+<td>10</td>
+<td>对照组</td>
+<td>错误写法与稳健写法并排</td>
+</tr>
+<tr>
+<td>11</td>
+<td>故障注入</td>
+<td>断线、乱序、重复</td>
+</tr>
+<tr>
+<td>12</td>
+<td>可重复</td>
+<td>固定种子</td>
+</tr>
+<tr>
+<td>13</td>
+<td>边界条件</td>
+<td>取消晚了一步</td>
+</tr>
+<tr>
+<td>14</td>
+<td>竞态</td>
+<td>取消与成功同时发生</td>
+</tr>
+<tr>
+<td>15</td>
+<td>反馈及时</td>
+<td>状态变化要及时显示</td>
+</tr>
+<tr>
+<td>16</td>
+<td>认知负荷</td>
+<td>状态文案简短明确</td>
+</tr>
+<tr>
+<td>17</td>
+<td>预先验尸</td>
+<td>先想“界面会怎么说错”</td>
+</tr>
+<tr>
+<td>18</td>
+<td>可追溯</td>
+<td>每条事件有判定依据</td>
+</tr>
+<tr>
+<td>19</td>
+<td>分层</td>
+<td>状态机与界面显示分开</td>
+</tr>
+<tr>
+<td>20</td>
+<td>范围声明</td>
+<td>软件模拟不等于安全验证</td>
+</tr>
+<tr>
+<td>额外</td>
+<td>任务编号隔离</td>
+<td>并行任务互不串台</td>
+</tr>
+<tr>
+<td>额外</td>
+<td>结果与状态分开</td>
+<td>收到结果不等于成功</td>
+</tr>
+</tbody></table>
+<h2>09 五轮去 AI 味</h2>
+<p>详见 iterations/ROUND_LOG.md。</p>
+<ul>
+<li><strong>R1 手机上整页能左右拖动</strong>：390px 宽的手机上页面宽 420px。原因是左侧示教器面板里的场景按钮没有收缩，把网格列撑宽了。</li>
+<li><strong>R2 编排区有一个空白长条</strong>：“自己编排一组”还没加任何事件时，下面的事件列表仍显示成一个浅色空框，像是加载失败。</li>
+<li><strong>R3 修手机溢出时把表格改成了块级</strong>：R1 时顺手给 .tbl 加了 display:block，统计表会按内容收缩，右边空出一块，和旁边的面板对不齐。</li>
+<li><strong>R4 复算说明里“654 条事件”位置容易误读</strong>：报告复算表里本站四类问题一行写成“43 / 20 / 50 / 63 组，共 654 条事件里”，读起来像 654 是问题数。</li>
+<li><strong>R5 三分支图的脚注</strong>：三分支图底部没有说明“纯软件模拟”，单独看图时容易被当成真实机器人测试。</li>
+</ul>
+<p><a id="verify"></a></p>
+<h2>10 验证（#verify）</h2>
+<p>更新于 2026-12-22 17:46 上海时间。本节只放验证结果，命令都可复制重跑。</p>
+<table>
+<thead>
+<tr>
+<th>项</th>
+<th>结果</th>
+<th>命令 / 证据</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>引擎单测</td>
+<td>17 / 17 通过</td>
+<td>node tests/*.test.cjs → tests/unit_result.json</td>
+</tr>
+<tr>
+<td>交互测试（本地）</td>
+<td>24 / 24 通过</td>
+<td>node tests/ui.cjs <a href="http://localhost:PORT/">http://localhost:PORT/</a> → tests/ui_result.json</td>
+</tr>
+<tr>
+<td>交互测试（线上）</td>
+<td>部署后补</td>
+<td>node tests/ui.cjs <a href="https://wulinjun007.github.io/chat-40-ros2-task-state-sim/">https://wulinjun007.github.io/chat-40-ros2-task-state-sim/</a></td>
+</tr>
+<tr>
+<td>试跑 t1（transitions 0.9.3）</td>
+<td>实测通过</td>
+<td>trials/t1_result.json</td>
+</tr>
+<tr>
+<td>试跑 t2（fast-check 5.0.1）</td>
+<td>实测通过</td>
+<td>trials/t2_result.json</td>
+</tr>
+<tr>
+<td>试跑 t3（xstate 5.33.5）</td>
+<td>实测通过</td>
+<td>trials/t3_result.json</td>
+</tr>
+<tr>
+<td>部署</td>
+<td>部署后补</td>
+<td>GitHub 连接器 pushFiles（整批一次提交，未逐文件上传）</td>
+</tr>
+</tbody></table>
+<h3>curl HEAD</h3>
+<pre><code>（部署后补）
+</code></pre>
+<h3>说明</h3>
+<ul>
+<li>插图为二进制 JPEG，连接器只能推送文本，所以把压缩后的图以 data URI 包进 media/hero-ai.svg、media/sketch-ai.svg（仍是同一张 AI 生成图）；原图与截图保留在本地 /workspace/chat-sites/40-ros2-task-state-sim/，没有上传。</li>
+<li>GitHub 读取（仓库核验）走连接器，无法直接套 shell 的 flock，改为同一单元内串行、每次间隔 ≥1.1 秒；推送期间由后台进程持有 /tmp/sidebiz-github.lock 与 /tmp/sidebiz-push.lock，浏览器测试套 /tmp/sidebiz-browser.lock。</li>
+<li>trials/node_modules 未推送；重跑请先 npm i。</li>
+</ul>
+
+</section>
+</main>
+<footer class="wrap foot"><p>纯软件模拟，不是整机安全验证。代码 MIT。更新于 2026-12-22 17:46 上海时间。</p></footer>
+<script src="lib/sim.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

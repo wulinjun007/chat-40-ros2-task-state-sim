@@ -1,0 +1,13 @@
+{
+ "status_events": 369,
+ "accepted": 359,
+ "rejected": 10,
+ "agree": 369,
+ "disagree": 0,
+ "stale_rejected_by_table": 10,
+ "stale_total": 10,
+ "ms": 10,
+ "tool": "transitions 0.9.3",
+ "status": "实测通过",
+ "pass": true
+}

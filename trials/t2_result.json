@@ -1,0 +1,23 @@
+{
+ "tool": "fast-check 5.0.1",
+ "robustRuns": 3000,
+ "robustFailed": false,
+ "robustCounterexample": null,
+ "naiveFailed": true,
+ "naiveShrunk": [
+  "net_down"
+ ],
+ "naiveHits": {
+  "falseDone": [],
+  "override": [],
+  "duplicate": [],
+  "noRecover": [
+   1
+  ]
+ },
+ "truthTableRuns": 3000,
+ "truthTableFailed": false,
+ "ms": 64,
+ "pass": true,
+ "status": "实测通过"
+}
